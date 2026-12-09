@@ -6,11 +6,27 @@
 ![Windows and macOS](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey)
 ![Lua 5.1](https://img.shields.io/badge/Lua-5.1-000080)
 ![Gemini, OpenAI, Ollama](https://img.shields.io/badge/providers-Gemini%20%7C%20OpenAI%20%7C%20Ollama-4b8bbe)
+[![Latest release](https://img.shields.io/github/v/release/sesterzo/VenzAI?label=download)](https://github.com/sesterzo/VenzAI/releases/latest)
+
+![A yellow-billed hornbill, before and after VenzAI: the flat, hazy original on
+the left, and on the right the same raw frame with a deep blue sky and the
+bird's plumage separated from the background.](samples/hornbill.png)
+
+**[Download the latest release](https://github.com/sesterzo/VenzAI/releases/latest)**
+· [Install in two minutes](#installing) · [See what a run does](#what-a-run-actually-does)
 
 VenzAI looks at a photograph with a vision model and translates what it sees
 into real Adobe Lightroom Classic develop settings — exposure, tone curve,
 white balance, the colour mixer, detail, grain, crop, vignette, and AI-detected
 local masks.
+
+- **You choose the look.** Natural, Dark & Moody, Golden Hour, Cinematic,
+  Vintage Film, Dramatic Black & White, or a mood described in your own words.
+  See [Choosing the mood](#choosing-the-mood).
+- **Sliders, not pixels.** Every change is an ordinary develop setting you can
+  read, adjust or undo, with a snapshot before every step.
+- **Cloud or completely offline.** Google Gemini, OpenAI, or a local Ollama
+  model that never sends your photograph anywhere.
 
 ### Your photograph is never rewritten
 
@@ -37,9 +53,6 @@ This is the whole design, not a reassurance. A model that returns an image
 gives you its interpretation of your photograph. A model that returns numbers
 gives you an edit — and an edit is yours to argue with.
 
-It runs against Google Gemini, OpenAI, or entirely offline through a local
-Ollama model.
-
 **What is uploaded is a photograph and nothing else.** The file sent to a cloud
 provider is stripped of every piece of metadata first — no camera serial, no
 GPS, no names, no keywords. **With Ollama, nothing is uploaded at all.** See
@@ -48,6 +61,7 @@ GPS, no names, no keywords. **With Ollama, nothing is uploaded at all.** See
 - [Your photograph is never rewritten](#your-photograph-is-never-rewritten)
 - [Two runs, start to finish](#two-runs-start-to-finish)
 - [What a run actually does](#what-a-run-actually-does)
+- [Choosing the mood](#choosing-the-mood)
 - [Requirements](#requirements)
 - [Installing](#installing)
 - [Setting up a provider](#setting-up-a-provider)
