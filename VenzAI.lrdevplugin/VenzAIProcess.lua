@@ -28,10 +28,11 @@ local LrStringUtils = import 'LrStringUtils'
 local LrProgressScope = import 'LrProgressScope'
 local LrFunctionContext = import 'LrFunctionContext'
 local LrDialogs = import 'LrDialogs'
--- Both only for the reference-image viewer, which is off unless the
--- diagnostics checkbox is ticked.
+-- Only for the reference-image viewer, which is off unless the diagnostics
+-- checkbox is ticked.
 local LrView = import 'LrView'
 local LrShell = import 'LrShell'
+local LrBinding = import 'LrBinding'
 
 local VenzAILog = require 'VenzAILog'
 local Settings = require 'VenzAISettings'
@@ -45,6 +46,8 @@ local Jpeg = require 'VenzAIJpeg'
 local RunLock = require 'VenzAIRunLock'
 local Delta = require 'VenzAIDelta'
 local Masks = require 'VenzAIMasks'
+local Moods = require 'VenzAIMoods'
+local MoodDialog = require 'VenzAIMoodDialog'
 
 local log = VenzAILog.log
 
@@ -107,44 +110,111 @@ end
 -- the whole dialog is attempted under LrTasks.pcall: if the host will not draw
 -- it, the file is revealed in Explorer or the Finder instead, which is a worse
 -- view of the same image rather than a failed run.
--- Returns true if the run should continue, false if the user chose to stop.
-local function showReferenceImage(path, driverName)
+--
+-- A reference that is correct but not interesting is the other reason to look
+-- at it, so the window also offers the mood as a drop-down list and a third
+-- button, Change mood. The caller generates a new reference with the chosen
+-- mood and shows this window again. The button stays disabled until the
+-- picker holds a mood different from the one on screen.
+--
+-- Returns action, mood:
+--   "continue", nil    go on with the reference shown
+--   "stop",     nil    end the run here
+--   "change",   mood   generate a new reference with `mood` (from Moods.make)
+local function showReferenceImage(path, driverName, currentMood)
     if not path then
         log("Reference display: no file on disk to show.")
-        return true
+        return "continue"
     end
 
-    local wantsToContinue = true
+    local action, chosenMood = "continue", nil
 
     local shown = LrTasks.pcall(function()
-        local f = LrView.osFactory()
-        local result = LrDialogs.presentModalDialog {
-            title = LOC("$$$/VenzAI/Debug/ReferenceTitle=Reference image from ^1",
-                LOC(driverName)),
-            contents = f:column {
-                spacing = f:control_spacing(),
-                f:static_text {
-                    title = LOC "$$$/VenzAI/Debug/ReferenceCaption=This is the target the analysis is working toward. It is never applied to the photograph.",
-                },
-                f:picture { value = path, frame_width = 1, width = 700, height = 480 },
-                f:static_text { title = LOC("$$$/VenzAI/Debug/ReferenceWhere=Saved in: ^1", path) },
-                f:static_text {
-                    title = LOC "$$$/VenzAI/Debug/ReferenceQuestion=Do you want to continue with the processing?",
-                    font = "<system/bold>",
-                },
-            },
-            actionVerb = LOC "$$$/VenzAI/Debug/ReferenceContinue=Continue",
-            cancelVerb = LOC "$$$/VenzAI/Debug/ReferenceStop=Stop the run",
-        }
-        wantsToContinue = (result == "ok")
+        LrFunctionContext.callWithContext("VenzAIReferenceView", function(context)
+            local f = LrView.osFactory()
+            local props = LrBinding.makePropertyTable(context)
+            props.moodId = currentMood and currentMood.id or "natural"
+            -- The custom text of THIS run, not the panel's default: changing
+            -- the mood of a custom run starts from what was written for it.
+            props.customText = (currentMood and currentMood.text)
+                or Settings.get("customMoodDefault") or ""
+
+            -- Change mood is lit only once the picker holds a different mood:
+            -- with the mood untouched it would only spend another image
+            -- request on the direction already on screen.
+            local function updateCanChange()
+                props.canChange = Moods.isDifferent(currentMood, props.moodId, props.customText)
+            end
+            updateCanChange()
+            props:addObserver("moodId", updateCanChange)
+            props:addObserver("customText", updateCanChange)
+
+            -- Rebuilt on every round, like the mood dialog: a control tree
+            -- that belonged to a closed window is not handed back to the host.
+            while true do
+                -- A button in the contents rather than the dialog's otherVerb:
+                -- otherVerb cannot be disabled, and this one has to be. It
+                -- closes the window with its own result.
+                local changeButton = f:push_button {
+                    title = LOC "$$$/VenzAI/Debug/ReferenceChangeMood=Change mood",
+                    enabled = LrView.bind { key = "canChange", bind_to_object = props },
+                    action = function(button)
+                        LrDialogs.stopModalWithResult(button, "change")
+                    end,
+                }
+
+                local result = LrDialogs.presentModalDialog {
+                    title = LOC("$$$/VenzAI/Debug/ReferenceTitle=Reference image from ^1",
+                        LOC(driverName)),
+                    contents = f:column {
+                        spacing = f:control_spacing(),
+                        f:static_text {
+                            title = LOC "$$$/VenzAI/Debug/ReferenceCaption=This is the target the analysis is working toward. It is never applied to the photograph.",
+                        },
+                        f:picture { value = path, frame_width = 1, width = 700, height = 480 },
+                        f:static_text { title = LOC("$$$/VenzAI/Debug/ReferenceWhere=Saved in: ^1", path) },
+                        MoodDialog.compactPicker(f, props, changeButton),
+                        f:static_text {
+                            title = LOC "$$$/VenzAI/Debug/ReferenceChangeHint=Change mood generates a new reference with the mood above: one more image request to the provider.",
+                            font = "<system/small>",
+                        },
+                        f:static_text {
+                            title = LOC "$$$/VenzAI/Debug/ReferenceQuestion=Do you want to continue with the processing?",
+                            font = "<system/bold>",
+                        },
+                    },
+                    actionVerb = LOC "$$$/VenzAI/Debug/ReferenceContinue=Continue",
+                    cancelVerb = LOC "$$$/VenzAI/Debug/ReferenceStop=Stop the run",
+                }
+
+                if result == "ok" then
+                    action = "continue"
+                    return
+                elseif result == "change" then
+                    local mood = Moods.make(props.moodId, props.customText)
+                    if mood then
+                        action, chosenMood = "change", mood
+                        return
+                    end
+                    LrDialogs.message(
+                        LOC "$$$/VenzAI/Mood/EmptyCustomTitle=The custom mood is empty",
+                        LOC "$$$/VenzAI/Mood/EmptyCustom=Write a description for the custom mood, or choose another mood.",
+                        "warning")
+                else
+                    action = "stop"
+                    return
+                end
+            end
+        end)
     end)
 
     if not shown then
         log("Reference display: this host would not draw the picture; revealing the file instead.")
         LrTasks.pcall(function() LrShell.revealInShell(path) end)
+        return "continue"
     end
 
-    return wantsToContinue
+    return action, chosenMood
 end
 
 -- Exports the CURRENT state of the photo (already including the development
@@ -311,6 +381,36 @@ LrTasks.startAsyncTask(function()
     end
     log("Selected photo: " .. tostring(photo:getRawMetadata("path")))
 
+    -- The mood, asked for after the photo check - so "no photo selected" is
+    -- not preceded by a pointless question - and before the progress scope,
+    -- so no progress bar spins behind a modal dialog. Cancel ends the run
+    -- here: nothing exported, no snapshot, and the lock is released by the
+    -- cleanup handler above.
+    local mood
+    if Settings.get("askMood") then
+        local drawn
+        mood, drawn = MoodDialog.ask(Settings.get("lastMood"), Settings.get("customMoodDefault"))
+        if not mood and drawn then
+            log("Mood dialog cancelled; nothing was done.")
+            return
+        end
+        if mood then
+            -- Only the choice is remembered. The custom text typed for this
+            -- run is never written back over the panel's default.
+            Settings.set("lastMood", mood.id)
+        else
+            log("The mood dialog was not shown; using the last mood instead.")
+        end
+    end
+    if not mood then
+        mood = Moods.resolveWithoutDialog(Settings.get("lastMood"), Settings.get("customMoodDefault"))
+    end
+    -- A dialog left open for a long time must not hand this run a lock that
+    -- already looks stale.
+    RunLock.refresh()
+    log(string.format("Mood: %s%s", mood.id,
+        mood.text and (' - "' .. mood.text .. '"') or ""))
+
     -- Bound to the function context so the scope is torn down with it, rather
     -- than relying on every exit path remembering to call done().
     progressScope = LrProgressScope({
@@ -322,8 +422,8 @@ LrTasks.startAsyncTask(function()
     -- Snapshot of the ORIGINAL state before any change, so it's always
     -- possible to go back from Lightroom's History > Snapshots panel,
     -- regardless of how many passes are run.
-    local originalSnapshotName = LOC("$$$/VenzAI/Snapshot/Original=VenzAI - Original (^1, ^2)",
-        driver.id, os.date("%Y-%m-%d %H:%M:%S"))
+    local originalSnapshotName = LOC("$$$/VenzAI/Snapshot/Original=VenzAI - Original (^1, ^2, ^3)",
+        driver.id, mood.label, os.date("%Y-%m-%d %H:%M:%S"))
     catalog:withWriteAccessDo("VenzAI snapshot (original)", function()
         photo:createDevelopSnapshot(originalSnapshotName, true)
     end)
@@ -463,18 +563,24 @@ LrTasks.startAsyncTask(function()
         if Contract.capabilityEnabled(driver, "generateReference", config) and pass == 1 then
             progressScope:setCaption(LOC "$$$/VenzAI/Progress/GeneratingReference=Generating a professional reference...")
 
-            local response = Contract.call(driver, "generateReference", {
-                -- Both forms of the same photograph. Gemini posts JSON and
-                -- wants the base64; OpenAI uploads a file and wants the path.
-                -- The engine holds both already, so neither driver has to
-                -- convert, and neither has to know what the other needs.
-                imagePath = tempPath,
-                parts = {
-                    { text = Prompts.buildReferencePrompt() },
-                    { image = { mimeType = "image/jpeg", data = currentBase64 } },
-                },
-                timeout = driver.defaultTimeout,
-            }, config)
+            -- One function for the first reference and for every one asked for
+            -- again from the preview with another mood.
+            local function requestReference(forMood)
+                return Contract.call(driver, "generateReference", {
+                    -- Both forms of the same photograph. Gemini posts JSON and
+                    -- wants the base64; OpenAI uploads a file and wants the path.
+                    -- The engine holds both already, so neither driver has to
+                    -- convert, and neither has to know what the other needs.
+                    imagePath = tempPath,
+                    parts = {
+                        { text = Prompts.buildReferencePrompt(forMood) },
+                        { image = { mimeType = "image/jpeg", data = currentBase64 } },
+                    },
+                    timeout = driver.defaultTimeout,
+                }, config)
+            end
+
+            local response = requestReference(mood)
 
             if response.ok then
                 referenceImage = response.image
@@ -483,8 +589,56 @@ LrTasks.startAsyncTask(function()
                 local referencePath = saveReferenceToWorkDir(referenceImage)
 
                 if Settings.get("showReference") then
-                    local wantsToContinue = showReferenceImage(referencePath, driver.displayName)
-                    if not wantsToContinue then
+                    local stopRun = false
+                    while true do
+                        local action, newMood = showReferenceImage(referencePath, driver.displayName, mood)
+                        -- The preview can stay open as long as the mood dialog can.
+                        RunLock.refresh()
+
+                        if action == "stop" then
+                            stopRun = true
+                            break
+                        elseif action ~= "change" then
+                            break
+                        end
+
+                        log(string.format("Reference preview: new reference asked for with mood %s%s.",
+                            newMood.id, newMood.text and (' - "' .. newMood.text .. '"') or ""))
+                        progressScope:setCaption(LOC "$$$/VenzAI/Progress/GeneratingReference=Generating a professional reference...")
+                        local again = requestReference(newMood)
+
+                        if progressScope:isCanceled() then
+                            stopRun = true
+                            break
+                        end
+
+                        if again.ok then
+                            -- The new mood replaces the old one for the rest
+                            -- of the run: the analysis prompts and the pass
+                            -- snapshots follow it. The Original snapshot was
+                            -- already taken and keeps the first mood's name.
+                            mood = newMood
+                            Settings.set("lastMood", mood.id)
+                            referenceImage = again.image
+                            log(string.format("Reference image obtained: mime=%s, base64 length=%d",
+                                tostring(referenceImage.mimeType), #referenceImage.data))
+                            -- Not `or referencePath`: if the new one could not
+                            -- be written, showing the old file under the new
+                            -- mood would be a lie. No path ends the preview.
+                            referencePath = saveReferenceToWorkDir(referenceImage)
+                        else
+                            -- The reference already shown is still a good
+                            -- target; losing it to a failed retry would be
+                            -- worse than not having asked.
+                            log(string.format("The new reference failed (%s: %s); keeping the previous one.",
+                                tostring(again.errorKind), tostring(again.errorDetail)))
+                            LrDialogs.message(
+                                LOC "$$$/VenzAI/Debug/ReferenceRetryFailedTitle=Could not generate a new reference",
+                                LOC "$$$/VenzAI/Debug/ReferenceRetryFailed=The provider did not return a new reference image. The previous one is kept, with its mood.",
+                                "warning")
+                        end
+                    end
+                    if stopRun then
                         log("User chose to stop after seeing the reference image.")
                         break
                     end
@@ -519,7 +673,7 @@ LrTasks.startAsyncTask(function()
             table.insert(parts, { image = referenceImage })
         end
         table.insert(parts, { text = Prompts.buildAnalysisPrompt(
-            pass, passes, referenceImage ~= nil, currentSettingsBlock, appliedMasksByType) })
+            pass, passes, referenceImage ~= nil, currentSettingsBlock, appliedMasksByType, mood) })
 
         log(string.format("Pass %d: sending the analysis request to %s (%s)...",
             pass, driver.id, tostring(config.model)))
@@ -803,8 +957,8 @@ LrTasks.startAsyncTask(function()
 
 
 
-        local snapshotName = LOC("$$$/VenzAI/Snapshot/Pass=VenzAI - Pass ^1 (^2, ^3)",
-            tostring(pass), driver.id, os.date("%Y-%m-%d %H:%M:%S"))
+        local snapshotName = LOC("$$$/VenzAI/Snapshot/Pass=VenzAI - Pass ^1 (^2, ^3, ^4)",
+            tostring(pass), driver.id, mood.label, os.date("%Y-%m-%d %H:%M:%S"))
         catalog:withWriteAccessDo("VenzAI snapshot (pass " .. pass .. ")", function()
             photo:createDevelopSnapshot(snapshotName, true)
         end)

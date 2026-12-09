@@ -146,6 +146,27 @@ function M.acquire(now)
     return true
 end
 
+-- Moves the lock's timestamp to now, if there is a lock to move.
+--
+-- The lock is taken before the mood dialog opens, and a dialog left open for
+-- half an hour would hand the run that follows a lock that already looks
+-- stale - so a second run could start on top of it. Called once the dialog
+-- has closed. Never creates a lock nobody took, and never raises: a lock it
+-- cannot rewrite is still the lock it was.
+function M.refresh(now)
+    now = now or os.time()
+    pcall(function()
+        if not readHolder() then return end
+        local handle = io.open(M.path(), "wb")
+        if not handle then
+            log("The lock could not be refreshed; it keeps its original time.")
+            return
+        end
+        handle:write(M.serialise(now))
+        handle:close()
+    end)
+end
+
 -- Safe to call when the lock was never taken, and safe to call twice: this
 -- runs from a cleanup handler, which is exactly where a second failure is
 -- least welcome, so nothing in here may raise.

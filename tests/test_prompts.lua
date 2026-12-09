@@ -1,6 +1,15 @@
 -- tests/test_prompts.lua
 local Prompts = require 'VenzAIPrompts'
 
+-- A prompt captured from the code before moods existed, read as raw bytes.
+local function readGolden(name)
+    local path = (VENZAI_BUNDLE or "VenzAI.lrdevplugin") .. "/../tests/golden/" .. name .. ".txt"
+    local handle = assert(io.open(path, "rb"), "no golden file at " .. path)
+    local text = handle:read("*a")
+    handle:close()
+    return text
+end
+
 local function fakePhoto(settings)
     return { getDevelopSettings = function() return settings end }
 end
@@ -387,5 +396,101 @@ return {
                     "the model is not told that " .. key .. " is absolute")
             end
         end
+    end },
+
+    --------------------------------------------------------------------------
+    -- The mood
+    --------------------------------------------------------------------------
+    -- The golden files are the prompts exactly as they were before moods
+    -- existed, captured from the unmodified code. "natural" is a promise that
+    -- nothing changes for anyone who does not choose a mood, and a promise
+    -- about bytes is checked against bytes.
+    { "natural reference brief is byte-identical to before", function()
+        local Moods = require 'VenzAIMoods'
+        local golden = readGolden("reference_natural")
+        assert(Prompts.buildReferencePrompt() == golden, "the brief changed with no mood")
+        assert(Prompts.buildReferencePrompt(Moods.make("natural")) == golden,
+            "the brief changed with the natural mood")
+    end },
+
+    { "natural analysis prompts are byte-identical to before", function()
+        local Moods = require 'VenzAIMoods'
+        local natural = Moods.make("natural")
+        local cases = {
+            analysis_ref_pass1 = { 1, 3, true, "Temperature = 5500", nil },
+            analysis_ref_pass2 = { 2, 3, true, "Temperature = 5500", { sky = { local_Exposure = -0.3 } } },
+            analysis_author_pass1 = { 1, 3, false, "Temperature = 5500", nil },
+            analysis_author_pass2 = { 2, 3, false, nil, nil },
+        }
+        for name, a in pairs(cases) do
+            local golden = readGolden(name)
+            assert(Prompts.buildAnalysisPrompt(a[1], a[2], a[3], a[4], a[5]) == golden,
+                name .. " changed with no mood")
+            assert(Prompts.buildAnalysisPrompt(a[1], a[2], a[3], a[4], a[5], natural) == golden,
+                name .. " changed with the natural mood")
+        end
+    end },
+
+    { "each mood replaces the style section of the reference brief", function()
+        -- Replaced, not appended: the natural style section tells the model to
+        -- "err on the side of the brighter" and calls a dark frame "a mood
+        -- filter". Left beside Dark & Moody it argues with the brief, and the
+        -- reference comes back half-way.
+        local Moods = require 'VenzAIMoods'
+        local moods = {}
+        for _, id in ipairs({ "dark", "golden", "cinematic", "film", "bw" }) do
+            table.insert(moods, Moods.make(id))
+        end
+        table.insert(moods, Moods.make("custom", "teal night"))
+        for _, mood in ipairs(moods) do
+            local brief = Prompts.buildReferencePrompt(mood)
+            assert(brief:find(mood.brief, 1, true), mood.id .. ": the mood is missing")
+            assert(brief:find("WHAT MAY NOT CHANGE", 1, true), mood.id .. ": the invariants are gone")
+            assert(brief:find("Return only the finished image.", 1, true), mood.id .. ": the closing line is gone")
+            assert(not brief:find("err on the side of the brighter", 1, true),
+                mood.id .. ": the natural style section is still there")
+            assert(not brief:find("Applying one house look to everything is the failure", 1, true),
+                mood.id .. ": the house-look sentence contradicts a chosen mood")
+        end
+    end },
+
+    { "without a reference the mood block is in every pass", function()
+        -- Every pass authors again with no target; dropping the mood on pass 2
+        -- would let the model drift back to its own taste.
+        local Moods = require 'VenzAIMoods'
+        local dark = Moods.make("dark")
+        for pass = 1, 2 do
+            local prompt = Prompts.buildAnalysisPrompt(pass, 3, false, nil, nil, dark)
+            assert(prompt:find("THE MOOD HAS BEEN CHOSEN BY THE PHOTOGRAPHER", 1, true),
+                "pass " .. pass .. ": no mood block")
+            assert(prompt:find(dark.brief, 1, true), "pass " .. pass .. ": the brief is missing")
+        end
+    end },
+
+    { "with a reference the analysis ignores the mood", function()
+        -- The target already carries the mood, and the measuring prompt is
+        -- told to keep taste out of it.
+        local Moods = require 'VenzAIMoods'
+        assert(Prompts.buildAnalysisPrompt(1, 3, true, "T", nil, Moods.make("golden"))
+            == Prompts.buildAnalysisPrompt(1, 3, true, "T", nil))
+    end },
+
+    { "with a reference a film look still asks for grain", function()
+        -- The measuring prompt judges grain on IMAGE 1 alone, because the
+        -- reference's texture is an artefact of how it was drawn. Vintage Film
+        -- promises fine grain, and on the default path it never arrived.
+        local Moods = require 'VenzAIMoods'
+        local film = Moods.make("film")
+        assert(film.detailNote, "the film mood carries no detail note")
+        local prompt = Prompts.buildAnalysisPrompt(1, 3, true, "T", nil, film)
+        assert(prompt:find(film.detailNote, 1, true), "the measuring prompt never hears about the grain")
+        assert(prompt:find("Grain", 1, true))
+    end },
+
+    { "a chosen mood overrides the colour decisions of the author steps", function()
+        local Moods = require 'VenzAIMoods'
+        local prompt = Prompts.buildAnalysisPrompt(1, 3, false, nil, nil, Moods.make("bw"))
+        assert(prompt:find("The chosen mood overrides steps 0b and 3", 1, true),
+            "Dramatic B&W would argue with 'decide which this photograph is'")
     end },
 }

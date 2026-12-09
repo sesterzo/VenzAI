@@ -391,6 +391,20 @@ local function sectionsForTopOfDialog(f, propertyTable)
         log("User changed showReference -> '" .. tostring(propertyTable.showReference) .. "'")
     end)
 
+    -- The mood: whether to ask on every run, and the text that pre-fills the
+    -- Custom option. Edits made in the dialog itself never come back here.
+    propertyTable.askMood = Settings.get("askMood")
+    propertyTable:addObserver("askMood", function()
+        Settings.set("askMood", propertyTable.askMood == true)
+        log("User changed askMood -> '" .. tostring(propertyTable.askMood) .. "'")
+    end)
+
+    propertyTable.customMoodDefault = Settings.get("customMoodDefault")
+    propertyTable:addObserver("customMoodDefault", function()
+        Settings.set("customMoodDefault", propertyTable.customMoodDefault or "")
+        log("User changed customMoodDefault -> '" .. tostring(propertyTable.customMoodDefault) .. "'")
+    end)
+
     -- Every declared field of every driver, mirrored in and written straight
     -- back so a change is saved immediately. A secret is never logged, not even
     -- as a length.
@@ -444,6 +458,34 @@ local function sectionsForTopOfDialog(f, propertyTable)
             precision = 0,
             min = Settings.MIN_PASSES,
             max = Settings.MAX_PASSES,
+        },
+    })
+
+    -- Beside the passes: both shape the edit, unlike the diagnostics below.
+    table.insert(section, f:row {
+        bind_to_object = propertyTable,
+        spacing = f:control_spacing(),
+        f:static_text {
+            title = "",
+            width = share "venzai_label_width",
+        },
+        f:checkbox {
+            value = bind "askMood",
+            title = LOC "$$$/VenzAI/Settings/AskMood=Ask for the mood on every run",
+        },
+    })
+
+    table.insert(section, f:row {
+        bind_to_object = propertyTable,
+        spacing = f:control_spacing(),
+        f:static_text {
+            title = LOC "$$$/VenzAI/Settings/CustomMood=Default custom mood:",
+            width = share "venzai_label_width",
+        },
+        f:edit_field {
+            value = bind "customMoodDefault",
+            height_in_lines = 3,
+            width_in_chars = 40,
         },
     })
 

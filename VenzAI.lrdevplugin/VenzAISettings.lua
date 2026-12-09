@@ -24,6 +24,7 @@ local LrPrefs = import 'LrPrefs'
 local LrPasswords = import 'LrPasswords'
 
 local VenzAILog = require 'VenzAILog'
+local Moods = require 'VenzAIMoods'
 local log = VenzAILog.scoped("Settings")
 
 local prefs = LrPrefs.prefsForPlugin()
@@ -38,6 +39,20 @@ M.DEFAULTS = {
     -- is actually working toward. It is the only picture in the whole pipeline
     -- nobody ever looks at.
     showReference = false,
+
+    -- The mood dialog. On by default: choosing the look is the point of the
+    -- feature, and turning it off is a deliberate "stop asking me".
+    askMood = true,
+
+    -- The mood pre-selected in the dialog, or used when it is off. Read
+    -- through Moods.normalizeId, so an id a later version removed reads as
+    -- natural instead of as nothing.
+    lastMood = "natural",
+
+    -- The text that pre-fills the Custom option. A one-shot edit in the
+    -- dialog is never written back here: this is the photographer's "house"
+    -- description, and a quick change for one frame must not overwrite it.
+    customMoodDefault = "",
 }
 
 M.MIN_PASSES = 1
@@ -71,6 +86,9 @@ end
 function M.get(key)
     if key == "refinementPasses" then
         return M.getRefinementPasses()
+    end
+    if key == "lastMood" then
+        return Moods.normalizeId(prefs.lastMood)
     end
     -- A boolean setting cannot go through valueOr: `false` is a value the user
     -- chose, and treating it as absent would turn the setting back on.

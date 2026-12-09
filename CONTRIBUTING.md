@@ -81,6 +81,10 @@ Good things to send, roughly in order of how likely they are to be accepted:
 
 - **Green, all of it.** Every suite, not the one you touched.
 
+- **Prompt changes are deliberate.** `tests/golden/` pins the prompts byte for
+  byte. If you mean to change one, update its golden file in the same change
+  and explain why.
+
 - **Complete translations.** Any new `LOC` key needs its Italian line in
   `TranslatedStrings_it.txt`; `python tests/check_translations.py` checks.
 

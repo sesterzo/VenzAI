@@ -98,6 +98,8 @@ in the panels, with a snapshot before every step.
 You select one photograph and choose **Analyze and develop with VenzAI**, from
 either **Library ▸ Plug-in Extras** or **File ▸ Plug-in Extras**. Then:
 
+0. **You choose the mood** — see *Choosing the mood* below. Cancel here and
+   nothing happens to the photograph.
 1. **A snapshot is taken** — `VenzAI - Original`. This is your way back.
 2. **The photo is exported** to a temporary JPEG, 2048 px, sRGB. Your original
    file is never touched or read by anything but Lightroom.
@@ -117,6 +119,40 @@ either **Library ▸ Plug-in Extras** or **File ▸ Plug-in Extras**. Then:
    and refines it. When a pass asks for nothing more, the run stops early.
 
 A pass takes roughly 30 seconds, plus a couple of seconds for each local mask.
+
+### Choosing the mood
+
+Before anything is sent, a window asks how this photograph should look:
+
+- **Natural** — open light and believable colour, the finish VenzAI has always
+  aimed for. Choosing it gives exactly the result previous versions gave.
+- **Dark & Moody** — low-key, deep shadows, muted cool colour.
+- **Golden Hour** — warm, soft, glowing light, as at sunrise or sunset.
+- **Cinematic** — a graded film look: teal shadows, warm skin, matte blacks.
+- **Vintage Film** — analogue colour negative: faded blacks, pastel colour,
+  fine grain.
+- **Dramatic Black & White** — strong contrast, deep blacks, dark skies.
+- **Custom** — describe the look in your own words, in any language.
+
+The mood steers the look; it never changes the content. A golden-hour mood on
+a midday frame warms the light that is there — it does not add a sun, a glow
+or fog. The window opens on the last mood you used. Choosing a mood costs
+nothing extra: it changes the words sent to the model, not the number of calls.
+
+With a reference image (Gemini, OpenAI), the mood shapes the reference, and the
+analysis then measures toward it. Without one (Ollama, or with the reference
+switched off), the mood goes to the analysis itself on every pass.
+
+A custom description can be up to 500 characters; anything longer is cut, and
+the log says so. **Develop** stays disabled while Custom is selected and the
+text is empty.
+
+In the plug-in settings, **Default custom mood** is the text the Custom option
+starts with; what you type in the window applies to that run only. Untick
+**Ask for the mood on every run** to skip the window and reuse the last mood.
+If that last mood is Custom and the default is empty, the run uses Natural.
+The mood's name appears in the snapshot names, and the full custom text in the
+log.
 
 ### Local masks
 
@@ -299,6 +335,10 @@ Export: 3 metadata segment(s) removed before upload: APP1, APP1, APP13.
 **If the file cannot be cleaned, the run stops.** VenzAI will not upload a file
 whose contents it could not verify.
 
+If you choose a **Custom** mood, the words you type are part of the text
+prompt, so they are sent to the provider too. Do not put anything there that
+you would not send with the photograph.
+
 ### What the provider does with it
 
 That is between you and them, and it is worth reading before you send client
@@ -336,7 +376,13 @@ The settings panel has a **Diagnostics** row:
 - **Show the reference image during a run** — stops the run to show you the
   target the analysis is working toward. Off by default. It is the only picture
   in the pipeline nobody otherwise sees, and without it a bad target and a bad
-  reading of a good one look exactly the same.
+  reading of a good one look exactly the same. If the reference is correct but
+  not interesting, pick another mood from the drop-down list under the picture
+  and click **Change mood** beside it: a new reference is generated with that
+  mood and shown in its place. The button stays disabled until you pick a
+  different mood (or, for Custom, write a different description). Each change
+  is one more image request to the provider. The new mood is used for the rest
+  of the run and remembered for the next one.
 
 VenzAI writes a detailed log of every run. The file is `VenzAI.log`:
 
@@ -385,9 +431,9 @@ After removing it, re-enter the key in the plug-in settings and save.
 
 Every run creates snapshots, visible in the Develop module's Snapshots panel:
 
-- `VenzAI - Original (provider, timestamp)` — the state before VenzAI touched
-  anything.
-- `VenzAI - Pass N (provider, timestamp)` — after each refinement pass.
+- `VenzAI - Original (provider, mood, timestamp)` — the state before VenzAI
+  touched anything.
+- `VenzAI - Pass N (provider, mood, timestamp)` — after each refinement pass.
 
 Click one to return to it. Lightroom's normal undo works too, and because
 nothing is written into pixels, nothing is ever lost.

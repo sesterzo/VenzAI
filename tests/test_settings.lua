@@ -17,6 +17,43 @@ return {
     end },
 
     --------------------------------------------------------------------------
+    -- The mood
+    --------------------------------------------------------------------------
+    { "asking for the mood is on unless turned off", function()
+        harness.reset()
+        local S = require 'VenzAISettings'
+        S.applyDefaults()
+        assert(S.get("askMood") == true, "got " .. tostring(S.get("askMood")))
+        harness.prefs.askMood = false
+        assert(S.get("askMood") == false, "turning it off did not stick")
+    end },
+
+    { "the last mood starts as natural", function()
+        harness.reset()
+        local S = require 'VenzAISettings'
+        S.applyDefaults()
+        assert(S.get("lastMood") == "natural", "got " .. tostring(S.get("lastMood")))
+    end },
+
+    { "a stored mood that no longer exists reads as natural", function()
+        harness.reset()
+        local S = require 'VenzAISettings'
+        harness.prefs.lastMood = "sepia"
+        assert(S.get("lastMood") == "natural", "got " .. tostring(S.get("lastMood")))
+        harness.prefs.lastMood = "bw"
+        assert(S.get("lastMood") == "bw", "got " .. tostring(S.get("lastMood")))
+    end },
+
+    { "the custom mood default starts empty", function()
+        harness.reset()
+        local S = require 'VenzAISettings'
+        S.applyDefaults()
+        assert(S.get("customMoodDefault") == "", "got " .. tostring(S.get("customMoodDefault")))
+        harness.prefs.customMoodDefault = "teal night"
+        assert(S.get("customMoodDefault") == "teal night")
+    end },
+
+    --------------------------------------------------------------------------
     -- Toggles are booleans, not strings
     --------------------------------------------------------------------------
     { "a toggle comes back as a boolean, not the string it was stored as", function()

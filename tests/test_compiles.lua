@@ -16,6 +16,8 @@ local FILES = {
     "VenzAILog",
     "VenzAIMasks",
     "VenzAIMessages",
+    "VenzAIMoods",
+    "VenzAIMoodDialog",
     "VenzAIDelta",
     "VenzAIParse",
     "VenzAIWorkFolder",

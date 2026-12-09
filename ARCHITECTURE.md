@@ -22,6 +22,31 @@ the result of its own edit.
 
 `VenzAIProcess.lua` is both the menu entry and the engine — Lightroom runs the
 file itself, so the whole run is one `LrTasks.startAsyncTask` at the top level.
+
+Before the first pass, once the run lock is taken and a photo is selected, the
+**mood** is resolved: `VenzAIMoodDialog` asks for it (or, with the dialog
+switched off, `VenzAIMoods.resolveWithoutDialog` reuses the last one). Cancel
+ends the run there, with nothing exported and no snapshot. If the host cannot
+draw the dialog at all, the run is not failed: it falls back to the last mood,
+as if the dialog were off. Once the dialog has closed, `RunLock.refresh()`
+moves the lock's timestamp to now (see *Concurrency*). The mood can change
+once more, in the reference preview (diagnostics only). **Change mood**
+generates a new reference with the mood picked in that window's drop-down list
+(`MoodDialog.compactPicker`). The button is a `push_button` in the contents
+that closes the window with `LrDialogs.stopModalWithResult`, not the dialog's
+`otherVerb`, because `otherVerb` cannot be disabled. It is enabled only while
+`Moods.isDifferent` says the picker holds another mood. If that request
+succeeds, the new mood replaces
+the old one for the analysis prompts and the pass snapshots. The Original
+snapshot, already taken, keeps the first name. A failed retry keeps the
+previous reference and its mood. The mood is a brief,
+not a set of numbers: it replaces the style section of the reference brief, or
+is added to the authoring prompt when there is no reference. The measuring
+prompt does not get the brief, because the target already carries it. A mood
+can still add one `detailNote` there (see *Prompts*). `natural` has no brief
+and leaves every prompt byte-identical to the pre-mood version, which
+`tests/golden/` pins.
+
 Per pass, in order:
 
 1. **Export** the photograph as a JPEG: sRGB, quality 0.85, longest side 2048.
@@ -118,6 +143,8 @@ arrows never leave the machine, and the driver's never touch the catalog.
 | `VenzAIJson.lua` | Escaping and the small amount of decoding we do | — |
 | `VenzAILog.lua` | One log file, with a prefix per subsystem | — |
 | `VenzAIMessages.lua` | Turning an error kind into something a photographer can read | — |
+| `VenzAIMoods.lua` | The list of moods, their briefs, and the mood table a run carries | Dialogs, prompts, providers |
+| `VenzAIMoodDialog.lua` | The window that asks for the mood before a run, and the drop-down picker the reference preview reuses | What a mood does to a prompt |
 | `VenzAISelfTest.lua` | A menu entry that checks every driver without touching a photograph | — |
 
 Two rules hold this together, and both are worth defending.
@@ -260,6 +287,14 @@ reference image could be attributed with certainty.
   the clock, or a file whose contents do not parse, is not honoured either.
   Emptying the working folder from the settings panel removes it, which is the
   manual way out.
+- **It is refreshed after the mood dialog.** The lock is taken before the
+  dialog opens, so a dialog left open for half an hour would hand the run a
+  lock that already looks stale, and a second run could start on top of it.
+  `RunLock.refresh()` rewrites the timestamp once the dialog closes, and again
+  each time the reference preview closes, since that window can stay open
+  just as long. It never
+  creates a lock nobody took and never raises; a lock it cannot rewrite keeps
+  its original time.
 
 The decision itself is a pure function of two numbers, `RunLock.decide(heldSince,
 now)`, so the cases that matter — stale, live, from the future, unreadable —
@@ -378,6 +413,30 @@ decided by `hasReference`, and both are pinned by tests.
 the keys and their ranges, and `VenzAIParse.VALID_KEYS` validates the same
 set. One table, two readers; two tables would drift.
 
+**The mood reaches only the prompt that decides the look.** The reference
+brief is built from four parts: role, style, "read this frame", and
+invariants. With `natural` (or no mood), all four are the original text,
+concatenated byte for byte. With any other mood, the natural style section is
+*replaced*, not appended to. It tells the model to "err on the side of the
+brighter" and calls a dark frame "a mood filter", so left beside Dark & Moody
+it argues with the brief and the reference comes back half-way. The "read this
+frame" part is swapped too, because its natural version calls one house look
+the failure. Without a reference, the mood block goes into the authoring
+prompt on **every** pass (dropping it on pass 2 would let the model drift back
+to its own taste) and overrides steps 0b and 3 where they disagree. The
+measuring prompt keeps taste out on purpose and ignores the brief. The one
+exception is `detailNote`: grain is judged on IMAGE 1 alone, so without that
+note the grain Vintage Film promises would never be set.
+
+Mood briefs are English like every other prompt. Only the labels and summaries
+in the dialog are localized. Each non-natural brief ends with
+`Moods.COMMON_RULE`, which comes after the photographer's own words for a
+custom mood, so the invariants always come last: a grade, not a relighting,
+and nothing added. Custom text is trimmed and cut at 500 bytes on a UTF-8
+character boundary, because a half character would make the request body
+invalid. It is not escaped here, since escaping for the wire is the drivers'
+job.
+
 All prompts are in English, including in the Italian build: the models follow
 technical instructions more reliably in English, and it is the language the
 Lightroom settings format is documented in.
@@ -394,6 +453,15 @@ A provider's configuration is assembled by `Settings.providerConfig(driverId,
 settingsFields)`, which walks the driver's own declarations — so a field
 nobody wrote yet comes back as its declared default, and two providers with
 the same field name do not collide.
+
+Three settings belong to the mood. `askMood` is on by default. `lastMood` is
+read through `Moods.normalizeId`, so an id that a later version removed, or
+that someone edited by hand, reads as `natural` instead of as nothing.
+`customMoodDefault` is the photographer's "house" description. Only the
+*choice* made in the dialog is written back to `lastMood`. Text typed in the
+dialog applies to that run only and never overwrites the default. With the
+dialog off and `custom` as the last mood, an empty default falls back to
+`natural` and the log says why.
 
 ---
 
@@ -416,6 +484,13 @@ Two suites are not about behaviour at all:
 - `test_globals.lua` is a linter: it fails when a file calls a name nothing
   defines. An extracted function left behind as a bare global call has broken
   a real run twice.
+
+`tests/golden/` holds the reference brief and four analysis prompts (with and
+without a reference, passes 1 and 2), captured from the code before moods
+existed. `test_prompts.lua` compares them byte for byte with what the code
+builds today, both with no mood and with `natural`. A change to one of those
+prompts that is meant to happen therefore has to update its golden file in
+the same change, so that it is a visible decision.
 
 ---
 

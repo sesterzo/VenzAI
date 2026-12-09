@@ -140,6 +140,46 @@ return {
         assert(Lock.heldSince() == nil, "it reported a holder for a lock that is not there")
     end },
 
+    --------------------------------------------------------------------------
+    -- Refreshing it after the mood dialog
+    --------------------------------------------------------------------------
+    -- The lock is taken before the mood dialog opens. A dialog left open for
+    -- half an hour would hand the run that follows a lock already stale, and a
+    -- second run could then start on top of it.
+    { "refresh moves the timestamp forward", function()
+        harness.reset()
+        local written = {}
+        local realOpen = io.open
+        io.open = function(path, mode)
+            if path ~= Lock.path() then return realOpen(path, mode) end
+            if mode == "rb" then
+                return { read = function() return Lock.serialise(1000) end, close = function() end }
+            end
+            return { write = function(_, text) table.insert(written, text) end, close = function() end }
+        end
+        local ok, err = pcall(function() Lock.refresh(1900) end)
+        io.open = realOpen
+        assert(ok, "refresh raised: " .. tostring(err))
+        assert(written[#written] == Lock.serialise(1900),
+            "the lock still says " .. tostring(written[#written]))
+    end },
+
+    { "refresh without a lock creates nothing", function()
+        harness.reset()
+        local wrote = false
+        local realOpen = io.open
+        io.open = function(path, mode)
+            if path ~= Lock.path() then return realOpen(path, mode) end
+            if mode == "rb" then return nil end
+            wrote = true
+            return { write = function() end, close = function() end }
+        end
+        local ok = pcall(function() Lock.refresh(1900) end)
+        io.open = realOpen
+        assert(ok, "refresh raised on a lock that is not there")
+        assert(not wrote, "refresh created a lock nobody took")
+    end },
+
     { "the lock lives in the working folder, and is ours", function()
         local path = Lock.path()
         assert(type(path) == "string" and path ~= "", "no path")

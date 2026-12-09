@@ -4,6 +4,37 @@ What changes for you between releases. Newest first.
 
 ---
 
+## 1.2.2
+
+Moods: you now choose how each photograph should look before VenzAI develops
+it, and you can change the mood from the reference preview.
+
+### New
+
+- **Choose the mood of each photograph.** Before a run starts, a window offers
+  Natural, Dark & Moody, Golden Hour, Cinematic, Vintage Film, Dramatic Black &
+  White, or a custom description in your own words. The mood steers the
+  reference image (Gemini, OpenAI) or the edit itself (Ollama, or with the
+  reference off); it never adds content. Natural gives exactly the result of
+  previous versions. Choosing a mood adds no API calls.
+- **Two new settings:** *Ask for the mood on every run* (on by default) and
+  *Default custom mood*, the text the Custom option starts with.
+- **Snapshot names carry the mood**, e.g. `VenzAI - Pass 1 (gemini, Dark &
+  Moody, …)`.
+- **Change the mood from the reference preview.** With *Show the reference
+  image during a run* on, the preview now has a mood drop-down list and a
+  **Change mood** button beside it, enabled only once a different mood is
+  picked. It generates a new reference with the chosen mood and shows it
+  again; each change is one more image request. If the new request fails, the
+  previous reference is kept.
+- **Vintage Film sets film grain** even when a reference image is used. Grain
+  is always judged on your photograph, not on the reference, so this look asks
+  for it explicitly.
+- A custom mood description can be up to 500 characters. With the window
+  switched off, a Custom mood with no default text falls back to Natural.
+
+---
+
 ## 1.2.1
 
 Documentation, community files, and one behaviour fix in the reference image

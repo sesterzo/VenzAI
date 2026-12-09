@@ -5,7 +5,7 @@ labels: bug
 ---
 
 **Build number**
-The first line of `VenzAI.log` — for example `VenzAI 1.2.1 build 112`.
+The first line of `VenzAI.log` — for example `VenzAI 1.2.2 build 128`.
 If the build you are running is not the latest release, update first.
 
 **What happened**

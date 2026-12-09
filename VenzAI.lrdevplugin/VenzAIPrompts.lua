@@ -138,10 +138,19 @@ Example of the requested format (names/values are just an example, compute your 
 -- alike. The references came back exactly as ordered: a little dark, colours
 -- well loaded, the same treatment on a coastline and on a concert. That is not
 -- how work at this level looks, and the model was not the one who decided it.
-function M.buildReferencePrompt()
-    return [[
+-- The brief in four parts, so a chosen mood can replace the one part that
+-- decides the look and keep the three that do not. Concatenated in this order,
+-- the natural parts are byte for byte the brief this function returned before
+-- moods existed - tests/golden/reference_natural.txt holds that copy.
+local REFERENCE_ROLE = [[
 You are the photographer and colorist responsible for this photograph. You are given the frame; produce the finished version of it - the one you would deliver to the client.
 
+]]
+
+-- The look VenzAI has always aimed for. Used only for the natural mood: next to
+-- any other mood it would argue with it - it tells the model to "err on the
+-- side of the brighter" and calls a dark frame "a mood filter".
+local REFERENCE_STYLE_NATURAL = [[
 Work to the standard of high-end professional post-production, and the mark of that standard is that it does not announce itself. The picture should look as though the light was simply that good and someone knew how to keep it: nothing about the finished frame should read as "edited". A viewer notices the photograph, not the grade.
 
 Concretely, that means:
@@ -149,8 +158,22 @@ Concretely, that means:
 - BELIEVABLE COLOUR. Colour stays where a good print would put it: skin looks like skin, whites stay white, foliage and sky keep their real hue. Saturation is the last resort, not the first move - if a colour looks flat, it is nearly always the light on it that needs work, not its intensity.
 - RESTRAINT AS THE DEFAULT. Contrast, clarity and structure serve the subject; used for their own sake they make a photograph look processed and dated. A strong decision - a deliberate cast kept because it IS the mood, deep blacks because the picture is about darkness, a black and white conversion - is legitimate, but it has to be this photograph asking for it, not a habit.
 
+]]
+
+local REFERENCE_READ_NATURAL = [[
 READ THIS FRAME BEFORE YOU DECIDE ANYTHING. What is it of, what is the light doing, where should the eye land, what is it for? Two photographs that differ should come back differently treated. Applying one house look to everything is the failure this brief exists to prevent - if your treatment of this image would be the same as your treatment of any other image, you have not looked at it.
 
+]]
+
+-- The natural version says that applying one house look to everything is the
+-- failure. With a chosen mood the direction is given, so reading the frame
+-- decides how that direction is carried out here rather than whether.
+local REFERENCE_READ_MOOD = [[
+READ THIS FRAME BEFORE YOU DECIDE ANYTHING. What is it of, what is the light doing, where should the eye land? The look above sets the direction; your reading of this frame decides how that direction is carried out on THIS photograph - which tones and colours carry it, how far each part of the picture can go, where it has to be held back so that the result still reads as a photograph. Commit to the look fully enough that it is unmistakable.
+
+]]
+
+local REFERENCE_INVARIANTS = [[
 WHAT MAY NOT CHANGE - this image is used as a target to reverse-engineer into develop settings, so it must stay the same photograph:
 - The same framing, the same subject, the same position of every element.
 - No object added, removed, moved or invented; no change to composition, geometry or content.
@@ -158,6 +181,17 @@ WHAT MAY NOT CHANGE - this image is used as a target to reverse-engineer into de
 
 Return only the finished image.
 ]]
+
+-- `mood` is the table from VenzAIMoods.make, or nil. Without a brief - the
+-- natural mood, or no mood at all - this is the brief as it always was.
+function M.buildReferencePrompt(mood)
+    if not (mood and mood.brief) then
+        return REFERENCE_ROLE .. REFERENCE_STYLE_NATURAL .. REFERENCE_READ_NATURAL .. REFERENCE_INVARIANTS
+    end
+    return REFERENCE_ROLE
+        .. "THE LOOK HAS BEEN CHOSEN BY THE PHOTOGRAPHER. Whatever your own taste, this is the direction of the finished photograph:\n\n"
+        .. mood.brief .. "\n\n"
+        .. REFERENCE_READ_MOOD .. REFERENCE_INVARIANTS
 end
 
 -- Crop and angle are deliberately NOT reported to the model as current state:
@@ -403,7 +437,7 @@ Reason internally through these steps (do not write the reasoning in the final a
 
 ]]
 
-function M.buildAnalysisPrompt(pass, totalPasses, hasReference, currentSettingsBlock, appliedMasksByType)
+function M.buildAnalysisPrompt(pass, totalPasses, hasReference, currentSettingsBlock, appliedMasksByType, mood)
     local intro
     if hasReference then
         -- Measuring. The brake the authorial version carries ("do not undo what
@@ -457,6 +491,24 @@ Your local values are movements too: added to what the mask already carries, the
 
     local opening = hasReference and MEASURE_OPENING or AUTHOR_OPENING
     local steps = hasReference and MEASURE_STEPS or AUTHOR_STEPS
+
+    -- The one exception to "the measuring prompt never sees the mood": detail
+    -- is judged on IMAGE 1 alone, so grain a look promises would never be set.
+    if hasReference and mood and mood.detailNote then
+        referenceBlock = referenceBlock .. "\n" .. mood.detailNote .. "\n"
+    end
+
+    -- The mood reaches the model that DECIDES the look, and only that one.
+    -- With a reference the target already carries it and the measuring prompt
+    -- keeps taste out on purpose, so the mood is ignored there. Without one -
+    -- Ollama, the switch off, or a reference that failed - the author decides,
+    -- on every pass: dropping it on pass 2 would let the model drift back to
+    -- its own taste.
+    if not hasReference and mood and mood.brief then
+        opening = opening
+            .. "THE MOOD HAS BEEN CHOSEN BY THE PHOTOGRAPHER. " .. mood.brief
+            .. "\nYour authorship is in how this mood is carried out on this frame, not in whether to follow it. The chosen mood overrides steps 0b and 3 below wherever they disagree.\n\n"
+    end
 
     -- Target first, then where the photograph stands against it: the second
     -- sentence only means something once the first has been read.
